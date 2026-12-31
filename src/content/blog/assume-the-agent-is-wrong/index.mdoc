@@ -1,0 +1,339 @@
+---
+title: "Your Agent Harness Should Assume the Agent Is Wrong"
+description: "How I built an agent harness that reviewed 95 pull requests for mem0, what it caught, and what I'd fix next."
+pubDate: 2026-12-31
+draft: false
+---
+
+![Cover: sunflowers under a blue sky with the words Assume the agent is wrong. One flower says the bug is real, a second model asks if it is, and I decide](/blog/assume-the-agent-is-wrong/cover.jpg)
+
+In early June 2026, I put an agent harness to work on [mem0](https://github.com/mem0ai/mem0), an open source memory layer for AI agents. By mid-October, I had merged **403 pull requests**. The whole project merged 451 in that time, so that's about 9 out of 10. I also closed **360 issues** and reviewed **357 pull requests** from other people.
+
+![Maintaining mem0 with an agent harness, June to October 2026: 403 of the project's 451 pull requests merged, 360 issues closed, 357 pull requests from others reviewed. Pull requests merged per week went from 6 to 21, issues fixed per week from 6 to 11, and pull requests with a written review from 7% to 65% since July 22. Monthly charts follow](/blog/assume-the-agent-is-wrong/results-maintainer.png)
+
+Before the harness, I merged about 6 pull requests a week. Since then, it's been **21 a week**. This post is about the hard part: knowing when to believe the agents.
+
+An AI agent reads a bug report and tells you the bug is real. It explains why. It even writes a failing test to prove it.
+
+Would you believe it?
+
+My agent called 53 GitHub issues real bugs. I gave the same issues to a second model and didn't tell it what the first one said. It agreed on 34.
+
+So who was right about the other 19? I can't tell you for all of them, and that's the uncomfortable part. An agent that is wrong sounds exactly like an agent that is right.
+
+A better prompt didn't fix this for me. A better **agent harness** did.
+
+**The short version:**
+
+- Don't let the agent that made a claim be the one that checks it.
+- Don't accept an explanation as proof. Run something.
+- Tie every approval to one commit, and check it again before you use it.
+- If breaking a rule could hurt someone, put the rule in code.
+
+## What I did as a maintainer
+
+Here is the record from GitHub, from June 1 to October 12:
+
+- **I merged 403 pull requests.** 284 were written by more than 100 other people, and 119 were mine.
+- **I closed 360 issues.** 219 were closed by a merged fix. I closed the other 141 by hand: 82 as completed and 59 as not planned.
+- **I reviewed 357 pull requests** from other people.
+- **I wrote 137 merged pull requests.** Teammates merged the ones I didn't merge myself.
+- **I built the system around the queue.** That's the agent harness, a sandbox with 65 real-database scripts, and two gates for new pull requests.
+
+Two weeks show what the job looks like:
+
+- **In March, before the harness, I closed 192 issues in one week.** This was a big backlog cleanup. Most of them were more than three months old, and I closed 138 as not planned. 31 were closed by a merged fix.
+- **In June, with the harness, I merged 70 pull requests and closed 57 issues in one week.** That's 127 items off the queue in seven days.
+
+The harness grew in two steps. In early June, it helped me sort issues and review pull requests. On July 22, it started writing full reviews with saved evidence. I'll show you what each step changed near the end.
+
+## What is an agent harness?
+
+An agent harness is everything around the model: the [prompts, tools, sandboxes, and feedback loops](https://addyosmani.com/blog/agent-harness-engineering/) that turn it into something you can put to work.
+
+There are good guides on how to build one. This post is about one part of the job: how does the harness know when an agent is wrong?
+
+I built mine to help with mem0's queue. On December 31 it had 637 open pull requests and 705 open issues. That's a lot of claims to check.
+
+## The problem: writing code got cheap, checking it didn't
+
+In March 2026, the research group METR asked four maintainers of popular Python projects to review 296 AI-written pull requests. All of them had passed the automated tests of a well-known benchmark.
+
+About half [would not have been merged](https://metr.org/notes/2026-03-10-many-swe-bench-passing-prs-would-not-be-merged-into-main/), even after adjusting for how inconsistent human reviewers can be. METR is careful to say this isn't a hard limit on what agents can do, since these ones got no feedback and no second try.
+
+It matches my queue. Some pull requests fix a real problem. Others are tidy, confident fixes for bugs that don't exist. Both can have green tests.
+
+So I didn't need a faster way to say "looks good". I needed a way to find out whether something was true.
+
+## How the harness works
+
+![Architecture: pull requests from outside pass an issue gate and a vouch system. An orchestrator then starts agents. Their results go through scripts, and only what survives reaches me](/blog/assume-the-agent-is-wrong/design-1-architecture.png)
+
+It has three layers, and each one is allowed to do less than you might expect.
+
+- **Agents** read code, reproduce bugs, run tests, and write reviews. They are good at this. They are also good at convincing themselves.
+- **Scripts** check what the agents hand over. They are short, boring Python files that give the same answer every time. They can't be talked into anything.
+- **I** merge, approve, and make the calls that are hard to undo.
+
+In my private version, agents can close two things without asking: duplicate issues, and pull requests that a better one has replaced. The [open source version](https://github.com/KartikLabhshetwar/maintainer-loop) never closes anything on its own.
+
+The state between runs lives in one file, the ledger, and only the orchestrator writes to it. I made that rule because agents were running in parallel. One of them once decided the rule didn't apply to it and wrote to the file anyway.
+
+The green block at the top is different. Those two gates live in mem0's own repo, and they run before any agent reviews a pull request from outside the team. I'll come back to them after an example.
+
+## One real bug, from report to merge
+
+Someone found that mem0 could write a Google private key into its debug logs. A contributor opened a fix the same day. Our issue gate closed it automatically, because nobody had accepted the issue yet.
+
+![Real triage on GitHub: the agent confirms the bug, names the lines, and adds labels. Later I add the accepted label](/blog/assume-the-agent-is-wrong/real-1-triage.png)
+
+An agent traced the bug to two lines and wrote a test that fails on `main`. The second model agreed. Only then did the harness post the comment and add the four labels.
+
+It stopped there. The green `accepted` label is mine, because it lets someone's code into the review queue. I added it on October 7, and nine seconds later the gate reopened the pull request:
+
+![Real pull request history: reopened by the gate, approved by me, merged with 27 checks passing](/blog/assume-the-agent-is-wrong/real-2-gate.png)
+
+An agent then reviewed the fix. The new test passed, and it failed when the fix was taken out. The agent still didn't post an LGTM. The change deals with secrets, so its verdict was "needs a person".
+
+I approved it and merged it, 28 minutes after I had accepted the issue. You can read [the issue](https://github.com/mem0ai/mem0/issues/7503) and [the pull request](https://github.com/mem0ai/mem0/pull/7506) on GitHub.
+
+### The two gates: the issue gate and the vouch system
+
+I [added both gates in August](https://github.com/mem0ai/mem0/pull/6894), when mem0 was getting roughly 100 pull requests a week and many of them were filed by agents.
+
+**The issue gate asks, "Do we want this change?"** A pull request from outside the team has to link an issue that a maintainer has labeled `accepted`. If it doesn't, the gate closes it and explains what to do next:
+
+![Real issue gate comment on GitHub: the pull request is closed for now, with steps to get it reviewed](/blog/assume-the-agent-is-wrong/real-8-issue-gate.png)
+
+When a maintainer accepts the issue, the pull request reopens by itself. We agree on the problem first, because reading a paragraph is much cheaper than reading a diff.
+
+**The vouch system asks, "Do we know this account?"** It's built on Mitchell Hashimoto's open source [vouch](https://github.com/mitchellh/vouch), and the answer comes from a plain text file in the repo:
+
+- **On the list:** nothing happens, and you don't get a comment.
+- **Not on the list:** you get one friendly comment, and nothing is blocked.
+- **Denounced:** your pull request is closed.
+
+![Real vouch comment on GitHub: a soft check that tells a new contributor nothing is blocked](/blog/assume-the-agent-is-wrong/real-7-vouch.png)
+
+Neither gate replaces the other. A trusted contributor still needs an accepted issue, and an accepted issue doesn't help a denounced account. The agents aren't allowed to change the list. Deciding whether to trust a person is a human job.
+
+My first version had bugs, and two of them are the kind this post is about:
+
+- About 90 minutes after I merged it, the issue gate [closed my own pull request](https://github.com/mem0ai/mem0/pull/6948). It didn't recognize me as a maintainer.
+- The vouch check ran, went green, and did nothing. It would have let a denounced account straight through.
+
+I [fixed both](https://github.com/mem0ai/mem0/pull/6974). A green check only tells you that something ran.
+
+One part still isn't live. Maintainers are meant to update the list by commenting `!vouch` or `!denounce`, but the bot behind those commands isn't set up yet. For now, changing the list takes a normal pull request.
+
+The gates decide what gets reviewed. The next four rules decide whether I can believe the review.
+
+## Rule 1: Ask a second model, and hide the first answer
+
+An agent that is sure it has found a bug will write a test that proves it. The test fails, and now it looks like evidence.
+
+Asking the same agent to double-check doesn't help much. The paper [Large Language Models Cannot Self-Correct Reasoning Yet](https://arxiv.org/abs/2310.01798) found that models struggle to correct their own reasoning without outside feedback, and sometimes get worse when they try. Another paper, [LLM Evaluators Recognize and Favor Their Own Generations](https://arxiv.org/abs/2404.13076), found that the better a model is at recognizing its own writing, the more it favors it.
+
+So every bug goes to a second model from a different company. It gets the issue and the code. It never sees the first verdict. Then it gets one more question about the test: would a real user ever hit this?
+
+![Of 53 reports the first model called bugs, the second agreed on 34. Of 50 test cases, 13 were rejected on the first try](/blog/assume-the-agent-is-wrong/design-2-second-model.png)
+
+These are all the verdicts I have on file, from late September and early October. The second bar is the one I find most useful. About a quarter of the test cases were rejected on the first try. A failing test only proves a bug if the test itself is fair.
+
+A small script combines the answers. This is the heart of it, shortened from [`decide.py`](https://github.com/KartikLabhshetwar/maintainer-loop/blob/main/skills/maintainer-loop/scripts/decide.py):
+
+```python
+answers = {
+    "real": blind.get("real"),
+    "reachable": blind.get("reachable"),
+    "fair_test": fair.get("fair_test"),
+}
+if any(answer != "yes" for answer in answers.values()):
+    return "DISPUTED"
+```
+
+"Disputed" means nobody posts anything and I read both arguments. The agents don't get to debate until one of them gives up.
+
+**The tradeoff.** Every bug takes at least two model runs, and usually three. Two models can also share the same blind spot, so agreement is a good sign and not proof. If a wrong answer is cheap and easy to undo, like suggesting a label, I'd use one model.
+
+## Rule 2: Proof is something that ran
+
+Agents write beautiful explanations. I stopped accepting them as evidence. A review has to show output from a real run.
+
+There are three levels, and one pull request taught me why I need all of them. It "fixed" search ranking for Milvus, one of the databases mem0 supports.
+
+![A pull request that passes its tests, fails correctly without the fix, and still gives wrong results on a real database](/blog/assume-the-agent-is-wrong/design-3-proof.png)
+
+**Level 1: the tests pass.** This is what most CI checks.
+
+**Level 2: the tests fail without the fix.** The benchmark [SWE-bench](https://arxiv.org/abs/2310.06770) picks its problems in a similar way: at least one test has to go from failing to passing. This pull request got through both levels. All 30 tests pass with the fix, and 3 fail without it.
+
+**Level 3: it works on the real thing.** An agent ran it on a real Milvus, and the worst match came back first. The author had misread what Milvus returns, and the tests used a fake database that repeated the same misunderstanding.
+
+It's an easy mistake. Two other people later sent us the same fix. My agent wasn't the first to catch it either. Someone else's AI agent had tested it on Milvus a week earlier and got the same answer.
+
+Tests can only check what their author thought of. The study [Are "Solved Issues" in SWE-bench Really Solved Correctly?](https://arxiv.org/abs/2503.15223) reran patches that had already passed the benchmark's own check against each project's full test suite, and 7.8% of them failed.
+
+So I built a sandbox. One command starts a real database, runs a small script before and after the change, and throws the database away.
+
+**The tradeoff.** I now maintain 65 of those scripts and the Docker setup under them. Runs are slow. Early on, about 30 containers fought over memory until a healthy pull request looked broken. If your code never talks to another system, level 2 gets you most of the way.
+
+## Rule 3: An approval belongs to one commit
+
+This one came from a mistake that landed on a real person.
+
+![Timeline of July 31: an agent posts an LGTM, the author pushes 13 minutes later, and another pull request is closed because of the old LGTM](/blog/assume-the-agent-is-wrong/design-4-approval.png)
+
+Two people had fixed the same bug with the same change. An agent gave the older pull request an LGTM. Thirteen minutes later, its author pushed a new commit. Then an agent closed the other person's pull request as a duplicate of the approved one.
+
+My agents had never looked at the commit we were now relying on. It turned out fine, because the new commit only added a test. I don't get credit for that.
+
+I had saved the result of a check and used it later, after the thing it checked had changed. Jerome Saltzer and Michael Schroeder warned about this in 1975, in [The Protection of Information in Computer Systems](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html). They wrote that proposals to go faster "by remembering the result of an authority check" should "be examined skeptically". They meant access permissions, but it fits pull requests just as well.
+
+Now an approval is stored with the exact commit it covers, and a new commit cancels it. Each cycle, a script also merges every approved pull request into today's `main` and runs its tests again, because `main` can break a pull request that nobody touched.
+
+**The tradeoff.** We redo a lot of work. Fixing a typo cancels an approval just like a rewrite does. I'm fine with that. A rerun costs computer time, and a bad close costs someone's trust.
+
+## Rule 4: If a rule matters, put it in code
+
+My instructions said that a person must decide on anything labeled security. It was written down clearly. On October 5, an agent posted an LGTM on one anyway.
+
+I went back and counted. The orchestrator's instructions and the shared rules come to 1,435 lines. The paper [How Many Instructions Can LLMs Follow at Once?](https://arxiv.org/abs/2507.11538) gave 20 models up to 500 simple instructions, and even the best got only 68% of them right at that size. My rules aren't the same kind of task, so I can't borrow that number. But "add another line to the prompt" stopped feeling like a plan.
+
+An audit agent caught the mistake after the fact. In the open source version, the script that posts reviews now refuses. If a pull request touches a sensitive path or label, an LGTM can't go out, however good the agent's argument is.
+
+I'm not the first to end up here. [AgentSpec](https://arxiv.org/abs/2503.18666) is a system that checks an agent's actions against rules while it runs. Its authors report that it stopped unsafe actions in over 90% of their code-agent tests.
+
+**The tradeoff.** Scripts have no judgment. That October pull request had passed every other check, and I merged it myself two days later. A script would have made it wait for me too. That's the right kind of slow.
+
+Prompts are for how to do the work. Code is for what must never happen.
+
+## The verification loop
+
+Those four rules only help if something checks that they were followed. Agents say "done" very easily.
+
+One review taught me this early. It went out with an empty body. The verdict had landed in a separate comment, so the review itself said nothing.
+
+Now nothing is finished until something else has checked it:
+
+![The verification loop: check before posting, read it back, cancel on a new commit, test on today's main, audit the cycle, then me](/blog/assume-the-agent-is-wrong/design-5-loop.png)
+
+If an agent's report doesn't match what is on GitHub, it gets one more try. After that the item is marked as blocked and I see it. Two bad cycles in a row stop the whole loop.
+
+### The loop on a real pull request
+
+This one changed how mem0 handles errors from OpenSearch, a search database. All 44 tests for that file passed. The harness also ran it on a real OpenSearch, made only the keyword search fail, and the whole search crashed:
+
+![Real review: changes requested, with the sandbox runs, the test results, and what was not verified](/blog/assume-the-agent-is-wrong/real-3-review.png)
+
+The author pushed a fix four minutes later. That cancelled the old verdict, so an agent checked the new commit, ran the same database test again, and answered in the same thread:
+
+![Real review thread: the problem on the exact line, then a second comment saying the fix was verified on the new commit](/blog/assume-the-agent-is-wrong/real-4-recheck.png)
+
+Two minutes after that came the LGTM. From "changes requested" to LGTM took 33 minutes:
+
+![Real LGTM review: what was fixed, what to check before merging, and what was not verified](/blog/assume-the-agent-is-wrong/real-5-lgtm.png)
+
+I read the **Not verified** line first. Every review has to say what it didn't check, so I know what risk I'm taking if I merge.
+
+The agent's LGTM is only a comment. The approval is a separate step, and that one is me, the next day:
+
+![Real approval and merge on GitHub, with 15 checks passing](/blog/assume-the-agent-is-wrong/real-6-approved.png)
+
+The [full thread is public](https://github.com/mem0ai/mem0/pull/6519).
+
+The research points the same way. In the [CRITIC](https://arxiv.org/abs/2305.11738) paper, models checked their answers with outside tools, like a search engine or a code interpreter, and the answers got better. For code review, my outside tool is a test run on a real database.
+
+**The tradeoff.** Checking takes time and tokens on every cycle, including the ones where nothing is wrong. I have audit logs for two cycles, and the audit cancelled one verdict in each.
+
+## How the harness made my life easier
+
+The harness didn't take the decisions away from me. It took away the work around them.
+
+- **I start with a short list.** On October 5, the whole queue became one page: 6 pull requests to merge, 10 to close, and 4 decisions only I could make. Each merge came with a time estimate, between 2 and 8 minutes.
+- **I don't set up databases by hand.** One command starts the real database, runs the check before and after the fix, and cleans up.
+- **Bugs reach me with evidence.** I get the lines that cause the bug, a test that fails, and a second opinion. I don't start from a blank page.
+- **I know what nobody checked.** Since July 22, 101 of my reviews have had a "Not verified" line. Before that, none did.
+- **Contributors get a real answer.** They see what is wrong, on which line, and what would unblock them. On September 25, written reviews went out on 11 pull requests in one day.
+- **I don't have to remember old approvals.** If the code changes, the approval is cancelled. If `main` changes, the tests run again.
+- **The gates sort the queue first.** If nobody has agreed to a change, it waits outside until someone does.
+
+So I spend less of my attention on finding, setting up, and remembering. I spend more of it on the one thing I'm there for, which is deciding.
+
+## Did it work? Before and after
+
+The harness changed two things, at two different times.
+
+**In June, I got faster.** I compared the 11 weeks before June 1 with the 19 weeks after:
+
+- **Pull requests merged per week went from 6 to 21.** That's 71 in the first period and 403 in the second.
+- **Issues closed by a merged fix went from 6 to 11 per week.**
+- **My share of everything the project merged went from 24% to 89%.**
+
+**In late July, my reviews got deeper.** On July 22, the harness started writing full reviews. This is what changed in my reviews of other people's pull requests:
+
+![What changed when the harness began writing reviews on July 22: pull requests with a written review went from 7% to 65%, line-by-line comments per 100 pull requests went from 11 to 199, and reviews that say what was not checked went from 0% to 33%](/blog/assume-the-agent-is-wrong/results-before-after.png)
+
+- **Written reviews went from 7% to 65%.** Before, I mostly approved with a click or left a normal comment. Now most pull requests I review get a written reason.
+- **Line-by-line comments went from 37 to 305,** on fewer than half as many pull requests.
+- **101 reviews now say what wasn't checked.** Before, that number was zero.
+
+Agents wrote much of that text, and that's the point. They do the checking and the writing. I make the call.
+
+### What the harness caught
+
+From July 22 to October 7, it wrote full reviews with saved evidence for 95 pull requests.
+
+- **It asked for changes on 40.** That's 42% that didn't get a quick yes. 9 of those were later fixed and merged.
+- **It passed 50.** 24 of those have been merged so far, and I found no revert for any of them.
+- **It left 5 without either verdict.**
+
+It also checked its own bug reports. The second model didn't back 19 of 53 "real bugs", and it rejected 13 of 50 test cases on the first try. Without that step, those claims would have reached me looking like facts.
+
+### What didn't improve
+
+**Deeper reviews cost speed.** From June 1 to July 21, I merged 35 pull requests a week. After full reviews started, it was about 12. That's still twice my old pace, but it's a real drop.
+
+**Contributors didn't wait less.** Half of the pull requests I merged from other people took more than 1.8 days before June, and more than 2.6 days since. Some of those had been sitting in the backlog for months.
+
+**The harness isn't the only reason for the jump.** May was a quiet month for me on mem0, with only 10 merges, so I'm comparing against a low point.
+
+**I can't tell you how many hours it saved.** The work feels easier, but I didn't measure it. In [a 2025 trial by METR](https://arxiv.org/abs/2507.09089), 16 experienced open source developers felt that AI tools had made them about 20% faster. They were 19% slower. That's a good reason not to quote a feeling as a result.
+
+"No reverts" is weak evidence too. It means nobody has found a problem yet.
+
+## What I'd improve
+
+**1. Measure how often it's wrong.** This is the big one. I know how often my two models disagree. I don't know which one was right. I want to review a random sample by hand, without seeing the verdict, and publish the error rate.
+
+**2. Track the cost.** I never logged tokens or money per review, and I should have from day one. Anthropic says [its own multi-agent systems](https://www.anthropic.com/engineering/multi-agent-research-system) use about 15 times more tokens than a chat. If you're a founder, ask for this number before you ask for more agents.
+
+**3. Treat a big gap in severity as a dispute.** When the models disagree on how serious a bug is, the script quietly keeps the lower rating. On 15 of 61 issues, the second model rated the bug as more serious than the rating we kept. I should see those.
+
+**4. Run pull request code in a locked box.** The open source version hides your secrets from the code it tests, but that code still runs as your user. For pull requests from strangers, it should run in a container or on a separate machine with nothing worth stealing.
+
+**5. Test the open source version end to end.** It's a smaller rewrite of my private one. Its scripts are tested, and I've run the merge check on real mem0 pull requests, but I haven't run a full cycle with it yet. Start with the dry run.
+
+## Five questions for your own agent harness
+
+You don't need my code to use the ideas. Before you give an agent more power, ask:
+
+1. **Who checks it?** If the answer is "the same agent", nobody does.
+2. **What does it leave behind?** You want output you can rerun. A summary doesn't count.
+3. **What makes a "yes" expire?** A new commit, a new day, or a change somewhere else.
+4. **Which actions can't be undone?** Keep those for a person.
+5. **Which rules would hurt someone if broken?** Move those into code this week.
+
+## Conclusion
+
+I started with an agent that told me 53 bugs were real. I still don't know exactly how many it got wrong.
+
+What changed is that I don't have to take its word for it. A second model questions the claim. A real database tests the fix. A new commit cancels the old approval. A script blocks what must never happen. Then I decide.
+
+None of this is new. Independent review, repeatable tests, and least privilege were good ideas long before AI. Agents just make it expensive to skip them.
+
+Models will keep getting better, and I'd still build it this way. A better agent is wrong less often. It doesn't tell you which times.
+
+The code is open source: **[github.com/KartikLabhshetwar/maintainer-loop](https://github.com/KartikLabhshetwar/maintainer-loop)**. If you maintain a project, try `mergecheck.py` on the pull requests you've already approved, and tell me how many are still ready to merge.
+
+And if you've measured how often your AI reviewer is wrong, I'd love to hear how you did it. That's what I'm working on next.
