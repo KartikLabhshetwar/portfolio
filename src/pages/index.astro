@@ -12,7 +12,11 @@ const toSlug = (id: string) => id.replace(/\/index$/, '');
 const posts = (await getCollection('blog', ({ data }) => !data.draft))
   .sort((a, b) => b.data.pubDate.getTime() - a.data.pubDate.getTime() || a.data.title.localeCompare(b.data.title)).slice(0, 4);
 ---
-<Base schemaType="ProfilePage">
+<Base
+  title="Kartik Labhshetwar | Software Engineer, Open-Source Apps"
+  description="Kartik Labhshetwar is a software engineer in India who builds open-source Mac apps and developer tools, including BetterShot and Screenshot Studio."
+  schemaType="ProfilePage"
+>
   <PageHeader title={profile.name} description={profile.tagline} />
 
   <section class="mt-8 flex flex-col gap-4 sm:mt-10">

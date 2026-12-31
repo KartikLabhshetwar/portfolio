@@ -1,17 +1,30 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import { chromium } from 'playwright';
 import sharp from 'sharp';
 import { profile } from '../src/data/profile.ts';
 
-const geist = (await readFile(new URL('../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2', import.meta.url))).toString('base64');
-const svg = `
-  <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
-    <defs>
-      <style>@font-face { font-family: 'Geist'; src: url(data:font/woff2;base64,${geist}) format('woff2'); font-weight: 100 900; }</style>
-    </defs>
-    <rect width="1200" height="630" fill="#FBFBFA"/>
-    <text x="80" y="300" fill="#191918" font-family="Geist, Arial, sans-serif" font-size="84" font-weight="500" letter-spacing="-4">${profile.name}</text>
-    <text x="84" y="365" fill="#74736F" font-family="Geist, Arial, sans-serif" font-size="30">${profile.tagline}</text>
-    <text x="84" y="548" fill="#74736F" font-family="Geist, Arial, sans-serif" font-size="22">kartiklabhshetwar.com</text>
-  </svg>`;
+const read = (path: string) => readFile(new URL(path, import.meta.url));
+const geist = (await read('../node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2')).toString('base64');
+const mark = (await read('../public/favicon.svg')).toString().match(/\sd="([^"]+)"/)![1];
 
-await writeFile(new URL('../public/og-profile.png', import.meta.url), await sharp(Buffer.from(svg)).png().toBuffer());
+const html = `<!doctype html>
+<style>
+  @font-face { font-family: Geist; src: url(data:font/woff2;base64,${geist}) format('woff2'); font-weight: 100 900; }
+  * { margin: 0; }
+  body { position: relative; width: 1200px; height: 630px; background: #fbfbfa; color: #191918; font-family: Geist; }
+  svg { position: absolute; right: 0; top: 0; height: 630px; }
+  h1, p { position: absolute; left: 80px; }
+  h1 { left: 74px; top: 72px; font-size: 100px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; }
+  p { bottom: 76px; font-size: 34px; line-height: 1.35; letter-spacing: -0.02em; color: #5f5e5a; }
+</style>
+<h1>${profile.name.replace(' ', '<br>')}</h1>
+<p>${profile.role}.<br>${profile.tagline}</p>
+<svg viewBox="0 0 256 384"><path fill="#191918" d="${mark}"/></svg>`;
+
+const browser = await chromium.launch({ channel: 'chrome' });
+const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
+await page.setContent(html);
+await page.evaluate(() => document.fonts.ready);
+const screenshot = await page.screenshot();
+await browser.close();
+await sharp(screenshot).png({ palette: true }).toFile(new URL(`../public${profile.card.src}`, import.meta.url).pathname);

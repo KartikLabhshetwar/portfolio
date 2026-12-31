@@ -16,7 +16,7 @@ import { serializeJsonLd, structuredData } from '../lib/structured-data';
 const {
   title = profile.name,
   description = 'Open-source apps, developer tools, and notes on building software.',
-  image = '/og-profile.png',
+  image = profile.card.src,
   ogType = 'website',
   toc = 'main h2',
   schemaType,
@@ -31,6 +31,7 @@ const pathname = Astro.url.pathname.replace(/\/+$/, '') || '/';
 const canonical = new URL(pathname, Astro.site ?? Astro.url).href;
 // Social scrapers need an absolute image URL.
 const ogImage = new URL(image, Astro.site ?? Astro.url).href;
+const ogImageAlt = image === profile.card.src ? profile.card.alt : title;
 const ogImageType = /\.jpe?g$/.test(image) ? 'image/jpeg' : 'image/png';
 // worksFor comes from the experience data rather than a second copy of it, so
 // a job change updates the schema too.
@@ -154,7 +155,7 @@ const commandItems = [
     <meta property="og:image:type" content={ogImageType} />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={title} />
+    <meta property="og:image:alt" content={ogImageAlt} />
 
     <!-- X / Twitter -->
     <meta name="twitter:card" content="summary_large_image" />
@@ -163,7 +164,7 @@ const commandItems = [
     <meta name="twitter:title" content={title} />
     <meta name="twitter:description" content={description} />
     <meta name="twitter:image" content={ogImage} />
-    <meta name="twitter:image:alt" content={title} />
+    <meta name="twitter:image:alt" content={ogImageAlt} />
     <script is:inline>
       const t = localStorage.getItem('theme');
       const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
