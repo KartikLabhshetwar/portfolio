@@ -13,6 +13,13 @@ export default config({
         description: fields.text({ label: 'Description', multiline: true }),
         pubDate: fields.date({ label: 'Publish date', defaultValue: { kind: 'today' } }),
         draft: fields.checkbox({ label: 'Draft', defaultValue: false }),
+        image: fields.text({
+          label: 'Link preview image',
+          description: 'Optional. Path to a 1200x630 PNG or JPG in public, for example /blog/my-post/og.jpg. Leave empty for the default.',
+          validation: {
+            pattern: { regex: /^(\/[\w/-]+\.(png|jpe?g))?$/, message: 'Use a path such as /blog/my-post/og.jpg, or leave it empty' },
+          },
+        }),
         content: fields.markdoc({ label: 'Content' }),
       },
     }),

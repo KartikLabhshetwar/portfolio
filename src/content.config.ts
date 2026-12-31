@@ -9,6 +9,7 @@ const blog = defineCollection({
     description: z.string(),
     pubDate: z.coerce.date(),
     draft: z.boolean().default(false),
+    image: z.string().regex(/^\/[\w/-]+\.(png|jpe?g)$/).optional(),
   }),
 });
 
