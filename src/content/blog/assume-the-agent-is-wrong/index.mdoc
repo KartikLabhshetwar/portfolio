@@ -174,7 +174,13 @@ It's an easy mistake. Two other people later sent us the same fix. My agent wasn
 
 Tests can only check what their author thought of. The study [Are "Solved Issues" in SWE-bench Really Solved Correctly?](https://arxiv.org/abs/2503.15223) reran patches that had already passed the benchmark's own check against each project's full test suite, and 7.8% of them failed.
 
+### The sandbox: test it for real, then tell the contributor
+
 So I built my own sandbox with Docker. One command starts a real database, runs a small script before and after the change, and throws the database away.
+
+![The sandbox: a pull request changes database code, one command starts a real database, runs a script on the old code and again with the change, saves the output, and throws the database away. If it broke, the contributor gets changes requested with the output. If it works, the review can go on to an LGTM. Then I decide](/blog/assume-the-agent-is-wrong/design-6-sandbox.png)
+
+When a pull request changes database code, the agent has to run this before it posts a review. If something breaks, the contributor gets the real output, not a guess.
 
 **The tradeoff.** I now maintain 65 of those scripts and the Docker setup under them. Runs are slow. Early on, about 30 containers fought over memory until a healthy pull request looked broken. If your code never talks to another system, level 2 gets you most of the way.
 
