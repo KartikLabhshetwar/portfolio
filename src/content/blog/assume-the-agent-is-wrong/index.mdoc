@@ -7,7 +7,7 @@ draft: false
 
 ![Cover: sunflowers under a blue sky with the words Assume the agent is wrong. One flower says the bug is real, a second model asks if it is, and I decide](/blog/assume-the-agent-is-wrong/cover.jpg)
 
-In early June 2026, I put an agent harness to work on [mem0](https://github.com/mem0ai/mem0), an open source memory layer for AI agents. By mid-October, I had merged **403 pull requests**. The whole project merged 451 in that time, so that's about 9 out of 10. I also closed **360 issues** and reviewed **357 pull requests** from other people.
+In early June 2026, I put an agent harness to work on [mem0](https://github.com/mem0ai/mem0), an open source memory layer for AI agents. From June to October, I merged **403 pull requests**. The whole project merged 451 in that time, so that's about 9 out of 10. I also closed **360 issues** and reviewed **357 pull requests** from other people.
 
 ![Maintaining mem0 with an agent harness, June to October 2026: 403 of the project's 451 pull requests merged, 360 issues closed, 357 pull requests from others reviewed. Pull requests merged per week went from 6 to 21, issues fixed per week from 6 to 11, and pull requests with a written review from 7% to 65% since July 22. Monthly charts follow](/blog/assume-the-agent-is-wrong/results-maintainer.png)
 
@@ -174,7 +174,7 @@ It's an easy mistake. Two other people later sent us the same fix. My agent wasn
 
 Tests can only check what their author thought of. The study [Are "Solved Issues" in SWE-bench Really Solved Correctly?](https://arxiv.org/abs/2503.15223) reran patches that had already passed the benchmark's own check against each project's full test suite, and 7.8% of them failed.
 
-So I built a sandbox. One command starts a real database, runs a small script before and after the change, and throws the database away.
+So I built my own sandbox with Docker. One command starts a real database, runs a small script before and after the change, and throws the database away.
 
 **The tradeoff.** I now maintain 65 of those scripts and the Docker setup under them. Runs are slow. Early on, about 30 containers fought over memory until a healthy pull request looked broken. If your code never talks to another system, level 2 gets you most of the way.
 
@@ -304,7 +304,7 @@ It also checked its own bug reports. The second model didn't back 19 of 53 "real
 
 ## What I'd improve
 
-**1. Measure how often it's wrong.** This is the big one. I know how often my two models disagree. I don't know which one was right. I want to review a random sample by hand, without seeing the verdict, and publish the error rate.
+**1. Add evals.** This is the big one. The sandbox tells me if one fix works. It doesn't tell me how often my agents are right. I know my two models disagreed on 19 of 53 bugs, but I don't know which one was right. I want a set of old issues and pull requests where I've checked the answer by hand, and I want to run it every time I change a prompt or a model.
 
 **2. Track the cost.** I never logged tokens or money per review, and I should have from day one. Anthropic says [its own multi-agent systems](https://www.anthropic.com/engineering/multi-agent-research-system) use about 15 times more tokens than a chat. If you're a founder, ask for this number before you ask for more agents.
 
