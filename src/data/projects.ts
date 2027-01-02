@@ -17,7 +17,7 @@ export const projects: Project[] = [
     image: '/projects/betterwispr.webp',
     title: 'BetterWispr',
     kind: 'macOS',
-    description: 'Dictate into any Mac app with a hotkey. Speech is transcribed on your Mac and cleaned of filler words. $9 once, no subscription.',
+    description: 'Dictate into any Mac app with a hotkey. Speech is transcribed on your Mac and cleaned of filler words. $19 once, no subscription.',
     impact: '2,000+ downloads',
     liveLink: 'https://betterwispr.com/',
   },
